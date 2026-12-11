@@ -1,0 +1,33 @@
+# ข้อมูลทั้งหมด (ภาพ CCTV มีคน/ป้ายทะเบียน + ใหญ่) และตาราง bronze/silver/gold
+data/
+*.parquet
+*.duckdb
+*.duckdb.wal
+
+# ภาพ / วิดีโอ หลุดมานอก data/
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.mp4
+!docs/img/**
+
+# โมเดล
+*.pt
+*.onnx
+*.engine
+runs/
+
+# Python / Jupyter
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+*.egg-info/
+
+# ความลับ
+.env
+.streamlit/secrets.toml
+
+# OS / editor
+.DS_Store
+Thumbs.db
