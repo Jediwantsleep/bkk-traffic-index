@@ -31,3 +31,7 @@ __pycache__/
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# บันทึกส่วนตัว / คำสั่งสำหรับ Claude เก็บในเครื่องเท่านั้น
+JOURNAL.md
+CLAUDE.md
