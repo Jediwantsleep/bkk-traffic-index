@@ -135,7 +135,7 @@ def main() -> None:
     df[keep].to_parquet(SILVER / "quality.parquet", index=False)
     out = ROOT / "reports" / "data_quality.md"
     out.parent.mkdir(exist_ok=True)
-    out.write_text(report(df, cams), encoding="utf-8")
+    out.write_text(report(df, cams), encoding="utf-8", newline="\n")
     print(f"wrote {SILVER / 'quality.parquet'} ({len(df):,} rows) and {out}")
 
 

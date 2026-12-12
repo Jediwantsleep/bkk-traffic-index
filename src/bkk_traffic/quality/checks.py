@@ -151,7 +151,7 @@ def main(cfg: dict | None = None, out: Path = ROOT / "reports" / "pipeline_check
     cfg = cfg or config.load()
     checks = run_checks(cfg, **kw)
     out.parent.mkdir(exist_ok=True)
-    out.write_text(report(checks, cfg), encoding="utf-8")
+    out.write_text(report(checks, cfg), encoding="utf-8", newline="\n")
     failed = [c for c in checks if not c.passed and c.level == "error"]
     if failed:
         raise ChecksFailed("; ".join(f"{c.name}: {c.detail}" for c in failed))
