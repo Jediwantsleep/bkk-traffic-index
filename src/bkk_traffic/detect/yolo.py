@@ -38,7 +38,9 @@ def detect_paths(model, paths: list[Path], imgsz: int, conf: float, device, batc
             for (x1, y1, x2, y2), c, s in zip(xyxy, cls, cf):
                 rows.append({"file": p.name, "cls": COCO_KEEP[c], "conf": float(s),
                              "x1": float(x1), "y1": float(y1), "x2": float(x2), "y2": float(y2)})
-    return pd.DataFrame(rows, columns=["file", "cls", "conf", "x1", "y1", "x2", "y2"]), counts
+    df = pd.DataFrame(rows, columns=["file", "cls", "conf", "x1", "y1", "x2", "y2"])
+    # กล้องที่ไม่เจออะไรเลย: กำหนดชนิดคอลัมน์ ไม่งั้น parquet ได้คอลัมน์ชนิด null
+    return df.astype({"file": str, "cls": str, "conf": float, "x1": float, "y1": float, "x2": float, "y2": float}), counts
 
 
 def run(model_name: str, imgsz: int, conf: float, device, batch: int,
