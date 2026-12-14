@@ -35,3 +35,6 @@ Thumbs.db
 # บันทึกส่วนตัว / คำสั่งสำหรับ Claude เก็บในเครื่องเท่านั้น
 JOURNAL.md
 CLAUDE.md
+
+# notebook ไว้เรียน/สำรวจ เก็บในเครื่องเท่านั้น (ไม่ขึ้น repo)
+notebooks/
