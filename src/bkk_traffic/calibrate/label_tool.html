@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ติดป้ายรถ · bkk-traffic-index</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #1e1e1e; color: #ddd; font-size: 15px; }
+  #top { padding: 6px 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #wrap { overflow: auto; max-width: 100vw; }
+  canvas { display: block; width: 100%; max-width: 1056px; touch-action: manipulation; cursor: crosshair; }
+  canvas.zoom { width: 200%; max-width: none; }
+  .bar { padding: 4px 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+  button { padding: 8px 12px; font-size: 15px; border-radius: 6px; border: 1px solid #555; background: #333; color: #ddd; }
+  button.on { outline: 3px solid #fff; }
+  .car { background: #1b6e2a; } .big { background: #1d4f8c; } .moto { background: #a85d00; } .del { background: #7a1f1f; }
+  #info { font-size: 13px; color: #aaa; }
+  .help { font-size: 13px; color: #aaa; line-height: 1.6; padding: 4px 10px 20px; }
+  select { font-size: 15px; padding: 6px; }
+  .done { color: #7c7; } .todo { color: #fc6; }
+</style>
+</head>
+<body>
+<div id="top">
+  <b id="title"></b> <span id="info"></span>
+</div>
+<div class="bar">
+  <button class="car" id="m_car" onclick="mode('car')">1 รถยนต์</button>
+  <button class="big" id="m_big" onclick="mode('big')">2 รถใหญ่</button>
+  <button class="moto" id="m_moto" onclick="mode('moto')">3 มอไซค์</button>
+  <button id="m_parked" onclick="toggleParked()">P จอด: ปิด</button>
+  <button class="del" id="m_del" onclick="mode('del')">D ลบ</button>
+  <button onclick="undo()">Z ย้อน</button>
+</div>
+<div id="wrap"><canvas id="cv"></canvas></div>
+<div class="bar">
+  ถนน: <button id="r_dry" onclick="road('dry')">แห้ง</button><button id="r_wet" onclick="road('wet')">เปียก</button>
+  <button id="b_bad" onclick="bad()">ภาพใช้ไม่ได้</button>
+  <button onclick="finish()" style="background:#2d6a2d">✓ เสร็จ → ภาพถัดไป</button>
+</div>
+<div class="bar">
+  <button onclick="go(-1)">◀</button><button onclick="go(1)">▶</button>
+  <button onclick="nextTodo()">ภาพที่ยังไม่ทำ</button>
+  <select id="filter" onchange="applyFilter()">
+    <option value="all">ทุกภาพ</option><option value="tune" selected>ชุดจูนก่อน</option><option value="test">ชุดทดสอบ</option>
+  </select>
+  <button id="b_zoom" onclick="zoom()">ซูม</button>
+  <button id="b_bright" onclick="bright()">สว่างขึ้น</button>
+  <button id="b_roi" onclick="roiToggle()">ROI</button>
+  <button onclick="download()">ดาวน์โหลด labels.json</button>
+  <label><button onclick="document.getElementById('imp').click()">โหลดไฟล์ป้าย</button>
+  <input type="file" id="imp" accept=".json" style="display:none" onchange="importFile(this.files[0])"></label>
+</div>
+<div class="help">
+  <b>วิธีติดป้าย</b>: แตะที่<b>จุดกลางขอบล่างของรถ</b> (ตรงล้อแตะพื้น) คันละ 1 ครั้ง เลือกประเภทก่อนแตะ<br>
+  • รถยนต์ = เก๋ง กระบะ SUV รถตู้ แท็กซี่ · รถใหญ่ = รถเมล์ รถบรรทุก 6 ล้อขึ้นไป · มอไซค์ = รถจักรยานยนต์ (คนขี่ไม่ต้องแตะแยก) ตุ๊กตุ๊กนับเป็นมอไซค์<br>
+  • แตะ<b>ทุกคันบนผิวถนน</b> รวมนอกเส้น ROI (สีเหลือง) ด้วย · คันที่จอดริมทาง/ลานจอด เปิด "จอด" ก่อนแตะ (จุดสี่เหลี่ยม) · ติดไฟแดง/รถติด ไม่ใช่จอด<br>
+  • คันไกลมาก: แตะถ้า<b>แยกได้ว่าเป็นรถหนึ่งคัน</b> ถ้าเห็นแค่แสงไฟเป็นก้อนแยกคันไม่ได้ ไม่ต้องแตะ · รถที่ถูกบังครึ่งคันยังนับ<br>
+  • ตอบถนนแห้ง/เปียกทุกภาพ (เปียก = มีน้ำ/เงาสะท้อนบนถนน) · ภาพเบลอ/เลนส์มีหยดน้ำจนนับไม่ได้ กด "ภาพใช้ไม่ได้"<br>
+  • ป้ายเก็บในเบราว์เซอร์นี้อัตโนมัติ ทำต่อวันหลังได้ · เสร็จแล้วกด "ดาวน์โหลด" แล้วรัน
+  <code>python -m bkk_traffic.calibrate.labels import &lt;ไฟล์&gt;</code><br>
+  คีย์บอร์ด: 1 2 3 = ประเภท · P = จอด · D = ลบ · Z = ย้อน · W/S = เปียก/แห้ง · Enter = เสร็จ · ← → = เปลี่ยนภาพ
+</div>
+<script>
+const IMGS = /*__DATA__*/[];
+const KEY = "bkk_labels_v1";
+const COL = { car: "#3f3", big: "#3af", moto: "#fa0" };
+let L = JSON.parse(localStorage.getItem(KEY) || "{}");
+let view = [], vi = 0, cur = "car", parked = false, img = new Image(), t0 = Date.now();
+let showRoi = true, brighter = false;
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+const S = 3;  // วาดภาพ 3 เท่า (ภาพจริง ~352×288)
+
+function save() { localStorage.setItem(KEY, JSON.stringify(L)); }
+function rec() {
+  const f = view[vi].file;
+  if (!L[f]) L[f] = { camera_id: view[vi].cam, points: [], road: null, bad: false, done: false, sec: 0 };
+  return L[f];
+}
+function nDone() { return IMGS.filter(m => L[m.file] && L[m.file].done).length; }
+
+function applyFilter() {
+  const f = document.getElementById("filter").value;
+  view = IMGS.filter(m => f === "all" || m.split === f);
+  vi = 0; nextTodo(true);
+}
+function show(k) {
+  stamp();
+  vi = (k + view.length) % view.length;
+  img = new Image();
+  img.onload = () => { cv.width = img.width * S; cv.height = img.height * S; draw(); };
+  img.src = view[vi].img;
+  t0 = Date.now();
+}
+function stamp() {  // เวลาที่ใช้กับภาพนี้ (วินาที) ไว้ประเมินแรงงานติดป้าย
+  if (!view.length || !L[view[vi]?.file]) return;
+  L[view[vi].file].sec = Math.round((L[view[vi].file].sec || 0) + (Date.now() - t0) / 1000);
+  t0 = Date.now(); save();
+}
+function draw() {
+  const m = view[vi], r = L[m.file] || { points: [] };
+  ctx.filter = brighter ? "brightness(1.8) contrast(1.1)" : "none";
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  ctx.filter = "none";
+  if (showRoi) {
+    ctx.strokeStyle = "rgba(255,255,0,0.7)"; ctx.lineWidth = 2;
+    for (const p of m.roi) { ctx.beginPath(); p.forEach(([x, y], j) => j ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S)); ctx.closePath(); ctx.stroke(); }
+  }
+  for (const [x, y, c, pk] of r.points) {
+    ctx.fillStyle = COL[c]; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (pk) ctx.rect(x * S - 6, y * S - 6, 12, 12); else ctx.arc(x * S, y * S, 6, 0, 7);
+    ctx.fill(); ctx.stroke();
+  }
+  const cnt = c => r.points.filter(p => p[2] === c).length;
+  document.getElementById("title").textContent = `#${m.o} กล้อง ${m.cam} · ${m.phase} · ${m.split}`;
+  document.getElementById("info").innerHTML =
+    `${r.done ? '<span class="done">✓ เสร็จ</span>' : '<span class="todo">ยังไม่เสร็จ</span>'} · รถยนต์ ${cnt("car")} รถใหญ่ ${cnt("big")} มอไซค์ ${cnt("moto")}` +
+    ` (จอด ${r.points.filter(p => p[3]).length}) · ทำแล้ว ${nDone()}/${IMGS.length} · ในมุมมองนี้ ${vi + 1}/${view.length}`;
+  ["car", "big", "moto", "del"].forEach(k => document.getElementById("m_" + k).classList.toggle("on", cur === k));
+  document.getElementById("m_parked").textContent = "P จอด: " + (parked ? "เปิด" : "ปิด");
+  document.getElementById("m_parked").classList.toggle("on", parked);
+  document.getElementById("r_dry").classList.toggle("on", r.road === "dry");
+  document.getElementById("r_wet").classList.toggle("on", r.road === "wet");
+  document.getElementById("b_bad").classList.toggle("on", !!r.bad);
+}
+function mode(k) { cur = k; draw(); }
+function toggleParked() { parked = !parked; draw(); }
+function undo() { const r = rec(); r.points.pop(); r.done = false; save(); draw(); }
+function road(v) { rec().road = v; save(); draw(); }
+function bad() { const r = rec(); r.bad = !r.bad; save(); draw(); }
+function zoom() { cv.classList.toggle("zoom"); }
+function bright() { brighter = !brighter; draw(); }
+function roiToggle() { showRoi = !showRoi; draw(); }
+function go(d) { show(vi + d); }
+function nextTodo(fromStart) {
+  for (let k = 0; k < view.length; k++) {
+    const j = ((fromStart ? 0 : vi + 1) + k) % view.length;
+    if (!(L[view[j].file] && L[view[j].file].done)) return show(j);
+  }
+  show(fromStart ? 0 : vi);
+}
+function finish() {
+  const r = rec();
+  if (!r.bad && !r.road) { alertBox("เลือกถนนแห้ง/เปียกก่อน"); return; }
+  r.done = true; r.at = new Date().toISOString(); stamp(); save(); nextTodo();
+}
+function alertBox(msg) { const i = document.getElementById("info"); i.innerHTML = `<b style="color:#f66">${msg}</b>`; }
+
+cv.addEventListener("pointerdown", e => {
+  const b = cv.getBoundingClientRect();
+  const x = (e.clientX - b.left) * (img.width / b.width), y = (e.clientY - b.top) * (img.height / b.height);
+  const r = rec();
+  if (cur === "del") {
+    let best = -1, bd = 1e9;
+    r.points.forEach(([px, py], j) => { const d = Math.hypot(px - x, py - y); if (d < bd) { bd = d; best = j; } });
+    if (best >= 0 && bd < 10) r.points.splice(best, 1);
+  } else {
+    r.points.push([Math.round(x * 10) / 10, Math.round(y * 10) / 10, cur, parked ? 1 : 0]);
+  }
+  r.done = false; save(); draw();
+});
+document.addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (k === "1") mode("car"); else if (k === "2") mode("big"); else if (k === "3") mode("moto");
+  else if (k === "p") toggleParked(); else if (k === "d") mode("del"); else if (k === "z") undo();
+  else if (k === "w") road("wet"); else if (k === "s") road("dry");
+  else if (k === "enter") finish(); else if (k === "arrowleft") go(-1); else if (k === "arrowright") go(1);
+});
+function download() {
+  stamp();
+  const out = { version: 1, exported_at: new Date().toISOString(), labels: L };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: "application/json" }));
+  a.download = "labels.json"; a.click();
+}
+function importFile(f) {  // รวมไฟล์ป้ายจากเครื่องอื่น (ภาพที่ทำทีหลังชนะ)
+  f.text().then(t => {
+    const inp = JSON.parse(t).labels || {};
+    for (const [k, v] of Object.entries(inp)) if (!L[k] || (v.at || "") > (L[k].at || "")) L[k] = v;
+    save(); draw();
+  });
+}
+applyFilter();
+</script>
+</body>
+</html>

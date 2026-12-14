@@ -1,0 +1,7 @@
+# สร้างโดย calibrate/evaluate.py จากชุดจูน 154 ภาพ · ใช้ในระยะ 5
+threshold_4wheel = 0.25
+
+[factor_4wheel]
+day = { k = 1.0775, ci_lo = 0.9535, ci_hi = 1.1993, n_images = 51 }
+night = { k = 1.2622, ci_lo = 1.0650, ci_hi = 1.5237, n_images = 47 }
+twilight = { k = 1.3857, ci_lo = 1.1803, ci_hi = 1.6194, n_images = 56 }
