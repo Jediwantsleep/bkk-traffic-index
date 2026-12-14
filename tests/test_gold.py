@@ -63,7 +63,7 @@ def built(tmp_path):
     cfg = make_cfg()
     silver, raw = write_silver(tmp_path)
     g = tmp_path / "gold"
-    gold.run(cfg, silver, g)
+    gold.run(cfg, silver, g, tmp_path / "no_roi")
     return cfg, silver, raw, g
 
 
@@ -93,7 +93,7 @@ def test_index_point_in_time(tmp_path):
         root = tmp_path / str(n)
         root.mkdir()
         silver, _ = write_silver(root, n_car_day3=n)
-        gold.run(cfg, silver, root / "gold")
+        gold.run(cfg, silver, root / "gold", root / "no_roi")
         res[n] = (pd.read_parquet(root / "gold" / "baseline.parquet"), pd.read_parquet(root / "gold" / "index_hourly.parquet"))
     pd.testing.assert_frame_equal(res[4][0], res[8][0])
     i4 = res[4][1].set_index(["camera_id", "date", "hour"])["idx_4wheel"]
@@ -105,7 +105,7 @@ def test_index_point_in_time(tmp_path):
 
 def test_checks_pass(built, tmp_path):
     cfg, silver, raw, g = built
-    res = checks.main(cfg, out=tmp_path / "checks.md", silver=silver, gold=g, raw=raw)
+    res = checks.main(cfg, out=tmp_path / "checks.md", silver=silver, gold=g, raw=raw, roi_dir=tmp_path / "no_roi")
     assert not [c for c in res if not c.passed and c.level == "error"]
 
 
@@ -114,4 +114,4 @@ def test_checks_catch_duplicates(built, tmp_path):
     q = pd.read_parquet(silver / "quality.parquet")
     pd.concat([q, q.head(1)]).to_parquet(silver / "quality.parquet", index=False)
     with pytest.raises(checks.ChecksFailed):
-        checks.main(cfg, out=tmp_path / "checks.md", silver=silver, gold=g, raw=raw)
+        checks.main(cfg, out=tmp_path / "checks.md", silver=silver, gold=g, raw=raw, roi_dir=tmp_path / "no_roi")

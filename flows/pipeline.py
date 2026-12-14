@@ -1,9 +1,11 @@
-"""Prefect flow ของทั้ง pipeline: ingest → quality → detect → gold → duckdb → checks
+"""Prefect flow ของทั้ง pipeline: ingest → quality → detect → parked → roi → gold → duckdb → checks
 
 ทุกขั้น idempotent + incremental
   ingest  ข้ามกล้องที่จำนวนไฟล์เท่าเดิม (ภาพใหม่ → ทำเฉพาะกล้องนั้น)
   quality คำนวณธงใหม่ทั้งหมดจาก bronze (61k แถว ไม่กี่วินาที; ธง placeholder ต้องดูข้ามกล้อง)
   detect  ข้ามกล้องที่ตรวจครบแล้ว · ปิดไว้เป็นค่าเริ่มต้น (ช้า ควรรันบน GPU) เปิดด้วย --detect
+  parked  หารถจอด (อ่านภาพ) ข้ามกล้องที่ทำแล้วและ config [parked] ไม่เปลี่ยน
+  roi     ร่าง ROI อัตโนมัติเฉพาะกล้องที่ยังไม่มีไฟล์ config/roi/<id>.json (ไม่ทับที่แก้มือ)
   gold    สร้างใหม่ทั้งหมดจาก silver ด้วย DuckDB (เปลี่ยน threshold ใน config แล้วรันใหม่ได้ทันที)
   checks  ตรวจคุณภาพ → reports/pipeline_checks.md · มี error = flow ล้ม
 
@@ -40,6 +42,22 @@ def detect_task(cfg: dict, device: str | None, max_seconds: float) -> None:
     yolo.run(f"{model}.pt", int(imgsz), 0.05, device, 16, None, None, max_seconds)
 
 
+@task(name="parked: รถจอด → silver")
+def parked_task(cfg: dict, max_seconds: float) -> dict:
+    from bkk_traffic.detect import parked
+    return parked.run(cfg=cfg, max_seconds=max_seconds)
+
+
+@task(name="roi: ร่าง ROI กล้องใหม่")
+def roi_task(cfg: dict) -> dict:
+    from bkk_traffic.detect import roi
+    from bkk_traffic.paths import SILVER
+    det = SILVER / "detections" / cfg["detector"]["tag"]
+    cams = [p.stem.removeprefix("images_camera_") for p in det.glob("images_camera_*.parquet")]
+    new = [c for c in cams if roi.load(c) is None]
+    return roi.draft(new, cfg=cfg) if new else {}
+
+
 @task(name="gold: counts → hourly → index")
 def gold_task(cfg: dict) -> dict:
     return gold.run(cfg)
@@ -66,6 +84,10 @@ def bkk_pipeline(skip_ingest: bool = False, detect: bool = False, device: str | 
     quality_task()
     if detect:
         detect_task(cfg, device, max_seconds)
+    if cfg.get("filters", {}).get("drop_parked"):
+        log.info(f"parked: {len(parked_task(cfg, max_seconds))} cameras updated")
+    if cfg.get("filters", {}).get("use_roi"):
+        log.info(f"roi drafted: {roi_task(cfg)}")
     stats = gold_task(cfg)
     log.info(f"gold: {stats}")
     log.info(f"duckdb views: {duckdb_task(cfg)}")

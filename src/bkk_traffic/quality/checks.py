@@ -14,7 +14,7 @@ import pandas as pd
 
 from bkk_traffic import config
 from bkk_traffic.config import CLASSES, FOUR_WHEEL
-from bkk_traffic.paths import GOLD, RAW, ROOT, SILVER
+from bkk_traffic.paths import CONFIG, GOLD, RAW, ROOT, SILVER
 
 
 @dataclass
@@ -33,7 +33,12 @@ def _one(con, sql: str):
     return con.execute(sql).fetchall()[0][0]
 
 
-def run_checks(cfg: dict, silver: Path = SILVER, gold: Path = GOLD, raw: Path = RAW) -> list[Check]:
+def _n_manual(roi_dir: Path) -> int:
+    return sum('"source": "manual"' in p.read_text(encoding="utf-8") for p in roi_dir.glob("*.json"))
+
+
+def run_checks(cfg: dict, silver: Path = SILVER, gold: Path = GOLD, raw: Path = RAW,
+               roi_dir: Path = CONFIG / "roi") -> list[Check]:
     con = duckdb.connect()
     con.execute("SET TimeZone = 'Asia/Bangkok'")
     q = lambda p: p.as_posix().replace("'", "''")  # noqa: E731
@@ -99,14 +104,34 @@ def run_checks(cfg: dict, silver: Path = SILVER, gold: Path = GOLD, raw: Path = 
     null_ok = _one(con, "SELECT count(*) FROM image_counts WHERE (NOT detected AND n_4wheel IS NOT NULL) OR (detected AND n_4wheel IS NULL)")
     add("gold: ภาพที่ยังไม่ตรวจ/ใช้ไม่ได้ เป็น NULL ไม่ใช่ 0", "error", null_ok == 0, f"{null_ok} ภาพ")
     if has_det:
+        four_in = ", ".join(f"'{c}'" for c in FOUR_WHEEL)
         mism = _one(con, f"""
             WITH b AS (SELECT camera_id, file, count(*) n FROM boxes JOIN (
                          SELECT cls, min_conf FROM (VALUES {', '.join(f"('{c}', {float(cfg['thresholds'][c])})" for c in CLASSES)}) t(cls, min_conf)
-                       ) t USING (cls) WHERE conf >= min_conf GROUP BY ALL)
+                       ) t USING (cls) WHERE conf >= min_conf AND cls IN ({four_in}) GROUP BY ALL)
             SELECT count(*) FROM image_counts i LEFT JOIN b USING (camera_id, file)
-            WHERE i.detected AND coalesce(b.n, 0) <> {' + '.join(f'i.n_{c}' for c in CLASSES)}
+            WHERE i.detected AND coalesce(b.n, 0) <> i.n_4wheel_raw
         """)
-        add("gold: จำนวนต่อภาพตรงกับกล่องใน silver (นับใหม่อิสระ)", "error", mism == 0, f"{mism} ภาพไม่ตรง")
+        add("gold: n_4wheel_raw ตรงกับกล่องใน silver (นับใหม่อิสระ)", "error", mism == 0, f"{mism} ภาพไม่ตรง")
+        split = _one(con, """SELECT count(*) FROM image_counts WHERE detected AND
+                              n_4wheel + n_4wheel_parked + n_4wheel_offroi IS DISTINCT FROM n_4wheel_raw""")
+        add("gold: รถ 4 ล้อ นับ + จอด + นอก ROI = ทั้งหมด", "error", split == 0, f"{split} ภาพ")
+        det_cams = {p.stem.removeprefix("images_camera_") for p in det.glob("images_camera_*.parquet")}
+        flt = cfg.get("filters", {})
+        if flt.get("drop_parked"):
+            miss = sorted(det_cams - {p.stem.removeprefix("parked_camera_") for p in det.glob("parked_camera_*.parquet")})
+            add("filters: ทุกกล้องมีผลหารถจอด (detect/parked.py)", "warn", not miss,
+                f"ขาด {len(miss)} กล้อง: " + ", ".join(miss[:10]) if miss else "ครบ")
+        if flt.get("use_roi"):
+            have = {p.stem for p in roi_dir.glob("*.json")}
+            miss = sorted(det_cams - have)
+            add("filters: ทุกกล้องมี ROI ถนน (config/roi/)", "warn", not miss,
+                f"ขาด {len(miss)} กล้อง: " + ", ".join(miss[:10]) if miss else f"ครบ (แก้มือแล้ว {_n_manual(roi_dir)} กล้อง)")
+        heavy = con.execute("""
+            SELECT camera_id, 1 - sum(n_4wheel) / sum(n_4wheel_raw) cut FROM image_counts WHERE detected
+            GROUP BY 1 HAVING sum(n_4wheel_raw) > 0 AND cut > 0.5 ORDER BY cut DESC""").fetchall()
+        add("filters: ไม่มีกล้องที่ตัวกรองตัดรถ 4 ล้อเกิน 50%", "warn", not heavy,
+            ", ".join(f"{c} ({100 * x:.0f}%)" for c, x in heavy[:10]) or "ครบ")
     sch = cfg["schedule"]
     n_cam = _one(con, "SELECT count(DISTINCT camera_id) FROM quality")
     n_day = _one(con, "SELECT count(DISTINCT CAST(date AS DATE)) FROM quality")
@@ -139,7 +164,7 @@ def report(checks: list[Check], cfg: dict) -> str:
     icon = lambda c: "✅" if c.passed else ("❌" if c.level == "error" else "⚠️")  # noqa: E731
     n_err = sum(not c.passed and c.level == "error" for c in checks)
     n_warn = sum(not c.passed and c.level == "warn" for c in checks)
-    L = ["# ผลตรวจคุณภาพ pipeline (ระยะ 2)\n",
+    L = ["# ผลตรวจคุณภาพ pipeline\n",
          f"สร้างอัตโนมัติ · {pd.Timestamp.now(tz='Asia/Bangkok'):%Y-%m-%d %H:%M} · detector `{cfg['detector']['tag']}`\n",
          f"ผ่าน {sum(c.passed for c in checks)}/{len(checks)} · error {n_err} · warn {n_warn}\n",
          "| | ระดับ | check | รายละเอียด |", "|---|---|---|---|"]

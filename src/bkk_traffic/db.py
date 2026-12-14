@@ -33,8 +33,11 @@ def views(cfg: dict) -> dict[str, tuple[Path, str]]:
                              f"SELECT * FROM read_parquet('{_q(BRONZE / 'inventory')}/camera_*.parquet', union_by_name=true)"),
         "silver_quality": (SILVER / "quality.parquet", f"SELECT * FROM read_parquet('{_q(SILVER / 'quality.parquet')}')"),
         "silver_det_images": (det, f"SELECT * FROM read_parquet('{_q(det)}/images_camera_*.parquet', union_by_name=true)"),
-        "silver_boxes": (det, f"SELECT * FROM read_parquet('{_q(det)}/boxes_camera_*.parquet', union_by_name=true)"),
+        "silver_boxes": (det, f"SELECT * EXCLUDE (file_row_number), file_row_number AS box_idx "
+                              f"FROM read_parquet('{_q(det)}/boxes_camera_*.parquet', union_by_name=true, file_row_number=true)"),
     }
+    if any(det.glob("parked_camera_*.parquet")):
+        v["silver_parked"] = (det, f"SELECT * FROM read_parquet('{_q(det)}/parked_camera_*.parquet', union_by_name=true)")
     for t in ("image_counts", "hourly", "baseline", "index_hourly", "index_city_hourly"):
         v[f"gold_{t}"] = (GOLD / f"{t}.parquet", f"SELECT * FROM read_parquet('{_q(GOLD / f'{t}.parquet')}')")
     return v

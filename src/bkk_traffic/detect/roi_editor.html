@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ROI editor · bkk-traffic-index</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; display: flex; height: 100vh; background: #1e1e1e; color: #ddd; }
+  #list { width: 170px; overflow-y: auto; border-right: 1px solid #444; font-size: 13px; }
+  #list div { padding: 4px 8px; cursor: pointer; }
+  #list div.sel { background: #345; }
+  #list .manual { color: #7c7; } #list .edited { color: #fc6; }
+  #main { flex: 1; padding: 10px; overflow: auto; }
+  canvas { border: 1px solid #555; cursor: crosshair; touch-action: none; }
+  button { margin: 2px; padding: 4px 10px; }
+  .help { font-size: 13px; color: #aaa; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div id="list"></div>
+<div id="main">
+  <div>
+    <b id="title"></b>
+    <button onclick="go(-1)">◀ ก่อนหน้า</button><button onclick="go(1)">ถัดไป ▶</button>
+    <button onclick="newPoly()">+ polygon ใหม่</button>
+    <button onclick="delPoly()">ลบ polygon ที่เลือก</button>
+    <button onclick="reset()">คืนค่าเดิม</button>
+    <button onclick="download()">ดาวน์โหลด roi_edits.json</button>
+  </div>
+  <canvas id="cv"></canvas>
+  <div class="help">
+    คลิกในพื้นที่ = เลือก polygon · ลากจุด = ย้าย · Shift+คลิกจุด = ลบจุด · ดับเบิลคลิกบนเส้น = เพิ่มจุด<br>
+    "+ polygon ใหม่" แล้วคลิกทีละจุด กด Enter เพื่อจบ · ← → เปลี่ยนกล้อง<br>
+    ROI = ผิวถนนที่รถวิ่ง (ไม่รวมลานจอด ฟุตบาท ตัวหนังสือบนภาพ) · ระบบใช้จุดกลางขอบล่างของกล่องรถ<br>
+    แก้เสร็จกด "ดาวน์โหลด" แล้วรัน <code>python -m bkk_traffic.detect.roi import &lt;ไฟล์&gt;</code> (งานที่แก้ค้างไว้เก็บในเบราว์เซอร์นี้)
+  </div>
+</div>
+<script>
+const CAMS = /*__DATA__*/[];
+const S = 2;  // ขยายภาพ 2 เท่า
+const KEY = "bkk_roi_edits";
+let edits = JSON.parse(localStorage.getItem(KEY) || "{}");
+let i = 0, sel = -1, drag = null, adding = false, img = new Image();
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+
+const polys = () => edits[CAMS[i].id] || CAMS[i].polygons;
+function touch() {
+  const c = CAMS[i];
+  if (!edits[c.id]) edits[c.id] = JSON.parse(JSON.stringify(c.polygons));
+  localStorage.setItem(KEY, JSON.stringify(edits));
+  list();
+}
+function list() {
+  document.getElementById("list").innerHTML = CAMS.map((c, k) =>
+    `<div class="${k === i ? "sel" : ""} ${edits[c.id] ? "edited" : c.source === "manual" ? "manual" : ""}" onclick="show(${k})">${c.id} · ${edits[c.id] ? "แก้แล้ว" : c.source}</div>`).join("");
+}
+function show(k) {
+  i = (k + CAMS.length) % CAMS.length; sel = -1; adding = false;
+  img = new Image();
+  img.onload = () => { cv.width = img.width * S; cv.height = img.height * S; draw(); };
+  img.src = CAMS[i].img;
+  document.getElementById("title").textContent = `กล้อง ${CAMS[i].id} (${i + 1}/${CAMS.length})`;
+  list();
+}
+function go(d) { show(i + d); }
+function draw() {
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  polys().forEach((p, k) => {
+    ctx.beginPath();
+    p.forEach(([x, y], j) => j ? ctx.lineTo(x * S, y * S) : ctx.moveTo(x * S, y * S));
+    if (!(adding && k === sel)) ctx.closePath();
+    ctx.fillStyle = k === sel ? "rgba(255,200,0,0.30)" : "rgba(0,200,0,0.30)";
+    ctx.strokeStyle = k === sel ? "#fc0" : "#0f0"; ctx.lineWidth = 2;
+    ctx.fill(); ctx.stroke();
+    p.forEach(([x, y]) => { ctx.fillStyle = "#fff"; ctx.fillRect(x * S - 3, y * S - 3, 6, 6); });
+  });
+}
+function pos(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / S, (e.clientY - r.top) / S]; }
+function nearVertex([x, y]) {
+  let best = null;
+  polys().forEach((p, k) => p.forEach(([a, b], j) => { const d = Math.hypot(a - x, b - y); if (d < 5 && (!best || d < best.d)) best = { k, j, d }; }));
+  return best;
+}
+function inside([x, y], p) {
+  let c = false;
+  for (let a = 0, b = p.length - 1; a < p.length; b = a++) {
+    const [xi, yi] = p[a], [xj, yj] = p[b];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+cv.onpointerdown = e => {
+  const p = pos(e);
+  if (adding) { touch(); polys()[sel].push(p.map(Math.round)); draw(); return; }
+  const v = nearVertex(p);
+  if (v && e.shiftKey) { touch(); const pg = polys()[v.k]; if (pg.length > 3) pg.splice(v.j, 1); sel = v.k; draw(); return; }
+  if (v) { touch(); drag = v; sel = v.k; draw(); return; }
+  sel = polys().findIndex(pg => inside(p, pg)); draw();
+};
+cv.onpointermove = e => { if (!drag) return; polys()[drag.k][drag.j] = pos(e).map(Math.round); draw(); };
+window.onpointerup = () => { if (drag) { drag = null; touch(); } };
+cv.ondblclick = e => {  // เพิ่มจุดบนเส้นที่ใกล้ที่สุด
+  if (adding) return;
+  const [x, y] = pos(e); let best = null;
+  polys().forEach((p, k) => p.forEach(([ax, ay], j) => {
+    const [bx, by] = p[(j + 1) % p.length], L = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L));
+    const d = Math.hypot(ax + t * (bx - ax) - x, ay + t * (by - ay) - y);
+    if (d < 6 && (!best || d < best.d)) best = { k, j, d };
+  }));
+  if (best) { touch(); polys()[best.k].splice(best.j + 1, 0, [Math.round(x), Math.round(y)]); sel = best.k; draw(); }
+};
+function newPoly() { touch(); polys().push([]); sel = polys().length - 1; adding = true; draw(); }
+function finish() {
+  if (!adding) return; adding = false;
+  if (polys()[sel].length < 3) { polys().splice(sel, 1); sel = -1; }
+  touch(); draw();
+}
+function delPoly() { if (sel < 0) return; touch(); polys().splice(sel, 1); sel = -1; draw(); }
+function reset() { delete edits[CAMS[i].id]; localStorage.setItem(KEY, JSON.stringify(edits)); show(i); }
+function download() {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(edits)], { type: "application/json" }));
+  a.download = "roi_edits.json"; a.click();
+}
+window.onkeydown = e => {
+  if (e.key === "Enter") finish();
+  else if (e.key === "Escape" && adding) { polys().splice(sel, 1); adding = false; sel = -1; touch(); draw(); }
+  else if (e.key === "ArrowRight") go(1);
+  else if (e.key === "ArrowLeft") go(-1);
+};
+show(0);
+</script>
+</body>
+</html>
