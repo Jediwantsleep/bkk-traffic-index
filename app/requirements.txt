@@ -1,0 +1,6 @@
+# Streamlit Cloud: dashboard อ่านแค่ app/snapshot/ ไม่ต้องติดตั้งทั้งโปรเจกต์
+streamlit>=1.50
+pydeck>=0.9
+altair>=5
+pandas>=2.2
+pyarrow>=15
