@@ -7,6 +7,7 @@
 (จุดอยู่ในกรอบไหม) → ได้ทั้ง recall/precision รายคัน และความคลาดเคลื่อนของจำนวน
 
 labels/labels_v1.json (อยู่ใน git, ไม่มีภาพ): {"<file>": {camera_id, points: [[x, y, cls, parked], ...], road, bad, done, sec, at}}
+labels/labels_v2.json = v1 + จุดที่ตรวจซ้ำเพิ่ม (points มีช่องที่ 5 added) ← ใช้วัดผล (ดู calibrate/recheck.py)
 
     python -m bkk_traffic.calibrate.labels tool                 # → data/label_tool.html (ฝังภาพ ห้าม commit)
     python -m bkk_traffic.calibrate.labels import labels.json   # รวมป้ายที่ดาวน์โหลดจากหน้าติดป้าย
@@ -23,7 +24,8 @@ from bkk_traffic.calibrate import sample as sample_mod
 from bkk_traffic.detect import roi as roi_mod
 from bkk_traffic.paths import DATA, LABELS, RAW
 
-LABEL_FILE = LABELS / "labels_v1.json"
+LABEL_FILE_V1 = LABELS / "labels_v1.json"  # ป้ายรอบแรก (ข้ามรถไกล) · import จากหน้าติดป้ายเขียนที่นี่
+LABEL_FILE = LABELS / "labels_v2.json"     # 15 ธ.ค.: v1 + รถที่ตกหล่นจากการตรวจซ้ำ (calibrate/recheck.py) ใช้ในการวัดผลทั้งหมด
 CLS = ("car", "big", "moto")
 
 
@@ -52,7 +54,7 @@ def save(labels: dict, path: Path = LABEL_FILE) -> None:
     path.write_text("{\n" + ",\n".join(lines) + "\n}\n", encoding="utf-8", newline="\n")
 
 
-def import_file(src: Path, path: Path = LABEL_FILE) -> tuple[int, int]:
+def import_file(src: Path, path: Path = LABEL_FILE_V1) -> tuple[int, int]:
     """รวมป้ายจากหน้าติดป้าย: เก็บเฉพาะภาพที่กด "เสร็จ" แล้ว · ภาพที่ติดทีหลัง (at ใหม่กว่า) ชนะ"""
     inp = json.loads(Path(src).read_text(encoding="utf-8"))
     inp = inp.get("labels", inp)
@@ -108,7 +110,7 @@ if __name__ == "__main__":
         print(tool())
     elif a.cmd == "import":
         new, total = import_file(Path(a.path))
-        print(f"เพิ่ม {new} ภาพ รวม {total} ภาพใน {LABEL_FILE}")
+        print(f"เพิ่ม {new} ภาพ รวม {total} ภาพใน {LABEL_FILE_V1} (สร้าง v2 ใหม่ด้วย recheck import)")
     else:
         t = table()
         print(t.pivot_table(index="phase", columns="split", values="labeled", aggfunc="sum"))
