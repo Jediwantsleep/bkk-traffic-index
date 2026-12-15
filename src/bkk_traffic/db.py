@@ -38,7 +38,8 @@ def views(cfg: dict) -> dict[str, tuple[Path, str]]:
     }
     if any(det.glob("parked_camera_*.parquet")):
         v["silver_parked"] = (det, f"SELECT * FROM read_parquet('{_q(det)}/parked_camera_*.parquet', union_by_name=true)")
-    for t in ("image_counts", "hourly", "baseline", "index_hourly", "index_city_hourly"):
+    for t in ("image_counts", "hourly", "baseline", "index_hourly", "index_city_hourly",
+              "hourly_cal", "index_cal_hourly", "index_city_hourly_cal", "index_city_daily"):  # ระยะ 5
         v[f"gold_{t}"] = (GOLD / f"{t}.parquet", f"SELECT * FROM read_parquet('{_q(GOLD / f'{t}.parquet')}')")
     return v
 

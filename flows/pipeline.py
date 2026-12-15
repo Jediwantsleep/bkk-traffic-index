@@ -1,4 +1,4 @@
-"""Prefect flow ของทั้ง pipeline: ingest → quality → detect → parked → roi → gold → duckdb → checks
+"""Prefect flow ของทั้ง pipeline: ingest → quality → detect → parked → roi → gold → calibrated → duckdb → checks
 
 ทุกขั้น idempotent + incremental
   ingest  ข้ามกล้องที่จำนวนไฟล์เท่าเดิม (ภาพใหม่ → ทำเฉพาะกล้องนั้น)
@@ -7,6 +7,7 @@
   parked  หารถจอด (อ่านภาพ) ข้ามกล้องที่ทำแล้วและ config [parked] ไม่เปลี่ยน
   roi     ร่าง ROI อัตโนมัติเฉพาะกล้องที่ยังไม่มีไฟล์ config/roi/<id>.json (ไม่ทับที่แก้มือ)
   gold    สร้างใหม่ทั้งหมดจาก silver ด้วย DuckDB (เปลี่ยน threshold ใน config แล้วรันใหม่ได้ทันที)
+  calibrated  ดัชนีที่คูณ k จาก config/calibration.toml (ระยะ 5) → gold/*_cal, index_city_daily
   checks  ตรวจคุณภาพ → reports/pipeline_checks.md · มี error = flow ล้ม
 
     python flows/pipeline.py                      # ไม่รัน YOLO ใช้ผล detection ที่มีอยู่
@@ -20,7 +21,7 @@ import argparse
 from prefect import flow, get_run_logger, task
 
 from bkk_traffic import config, db
-from bkk_traffic.index import gold
+from bkk_traffic.index import calibrated, gold
 from bkk_traffic.ingest import inventory
 from bkk_traffic.quality import checks, report
 
@@ -63,6 +64,11 @@ def gold_task(cfg: dict) -> dict:
     return gold.run(cfg)
 
 
+@task(name="calibrated: ดัชนีปรับ k")
+def calibrated_task(cfg: dict) -> dict:
+    return calibrated.run(cfg)
+
+
 @task(name="duckdb: views")
 def duckdb_task(cfg: dict) -> list[str]:
     return db.build(cfg)
@@ -90,6 +96,7 @@ def bkk_pipeline(skip_ingest: bool = False, detect: bool = False, device: str | 
         log.info(f"roi drafted: {roi_task(cfg)}")
     stats = gold_task(cfg)
     log.info(f"gold: {stats}")
+    log.info(f"calibrated: {calibrated_task(cfg)}")
     log.info(f"duckdb views: {duckdb_task(cfg)}")
     for line in checks_task(cfg):
         (log.info if line.startswith("OK") else log.warning)(line)
