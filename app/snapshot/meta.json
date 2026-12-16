@@ -1,0 +1,43 @@
+{
+ "error_budget": {
+  "threshold_4wheel": 0.15,
+  "k": {
+   "day": {
+    "k": 1.1659,
+    "ci_lo": 1.039,
+    "ci_hi": 1.2968,
+    "n_images": 51
+   },
+   "night": {
+    "k": 1.4172,
+    "ci_lo": 1.1161,
+    "ci_hi": 1.7839,
+    "n_images": 47
+   },
+   "twilight": {
+    "k": 1.4105,
+    "ci_lo": 1.2215,
+    "ci_hi": 1.6178,
+    "n_images": 56
+   }
+  },
+  "test": {
+   "bias_after_k": 1.02,
+   "ci_lo": 0.92,
+   "ci_hi": 1.13,
+   "n_images": 120
+  },
+  "labels": {
+   "n_images": 274,
+   "n_tune": 154,
+   "n_test": 120
+  }
+ },
+ "reference_dates": [
+  "2026-08-25",
+  "2026-08-26"
+ ],
+ "min_city_cameras": 50,
+ "min_district_cameras": 5,
+ "source": "gold built from 61,319 CCTV stills, 100 cameras, 25-31 Aug 2026 (06:00-21:00, every 10 min)"
+}

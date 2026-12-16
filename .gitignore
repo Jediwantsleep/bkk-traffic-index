@@ -1,6 +1,7 @@
 # ข้อมูลทั้งหมด (ภาพ CCTV มีคน/ป้ายทะเบียน + ใหญ่) และตาราง bronze/silver/gold
 data/
 *.parquet
+!app/snapshot/*.parquet
 *.duckdb
 *.duckdb.wal
 
